@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block page_heading %}Food Waste Analytics{% endblock %}
+{% block page_subtitle %}Analyze item-wise, daily, weekly &amp; monthly leftovers, waste % and financial impact{% endblock %}
+
+{% block content %}
+<div class="modern-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Start Date</label>
+      <input type="date" id="waStart" class="form-control form-control-sm">
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">End Date</label>
+      <input type="date" id="waEnd" class="form-control form-control-sm">
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Meal Slot</label>
+      <select id="waSlot" class="form-select form-select-sm">
+        <option value="">All Slots</option>
+        <option value="breakfast">Breakfast</option>
+        <option value="lunch">Lunch</option>
+        <option value="snacks">Snacks</option>
+        <option value="dinner">Dinner</option>
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Menu Item</label>
+      <select id="waItem" class="form-select form-select-sm">
+        <option value="">All Items</option>
+        {% for item in menu_items %}
+        <option value="{{ item.item_id }}">{{ item.item_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <button class="btn btn-cyan btn-sm w-100" onclick="loadWasteAnalytics()">
+        <i class="bi bi-funnel me-1"></i> Analyze Waste
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-2-4 col-lg"><div class="kpi-card"><div class="kpi-label">Prepared</div><div class="kpi-value" id="waPrepared">--</div></div></div>
+  <div class="col-6 col-lg"><div class="kpi-card"><div class="kpi-label">Sold</div><div class="kpi-value text-info" id="waSold">--</div></div></div>
+  <div class="col-6 col-lg"><div class="kpi-card"><div class="kpi-label">Leftover</div><div class="kpi-value text-warning" id="waLeftover">--</div></div></div>
+  <div class="col-6 col-lg"><div class="kpi-card"><div class="kpi-label">Waste %</div><div class="kpi-value" id="waPct">--</div></div></div>
+  <div class="col-12 col-lg"><div class="kpi-card"><div class="kpi-label">Waste Cost</div><div class="kpi-value text-danger" id="waCost">--</div></div></div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2">Waste Cost &amp; Units by Item</h6>
+      <div class="chart-box"><canvas id="waItemChart"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2">Daily Waste Trend &amp; Percentage</h6>
+      <div class="chart-box"><canvas id="waDailyChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="modern-card p-3">
+  <h6 class="fw-bold mb-2">Most Wasted Food Items Breakdown</h6>
+  <div class="table-responsive">
+    <table class="table table-hover table-sm align-middle">
+      <thead>
+        <tr>
+          <th>Item ID</th>
+          <th>Item Name</th>
+          <th>Prepared</th>
+          <th>Sold</th>
+          <th>Leftover</th>
+          <th>Waste %</th>
+          <th>Waste Cost (₹)</th>
+        </tr>
+      </thead>
+      <tbody id="waItemBody"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let waChart1 = null, waChart2 = null;
+
+async function loadWasteAnalytics() {
+  const qs = new URLSearchParams({
+    start_date: document.getElementById('waStart').value,
+    end_date: document.getElementById('waEnd').value,
+    meal_slot: document.getElementById('waSlot').value,
+    item_id: document.getElementById('waItem').value,
+  });
+  try {
+    const res = await apiFetch('/api/analytics/waste?' + qs.toString());
+    const s = res.summary;
+    document.getElementById('waPrepared').textContent = s.total_prepared;
+    document.getElementById('waSold').textContent = s.total_sold;
+    document.getElementById('waLeftover').textContent = s.total_leftover;
+    document.getElementById('waPct').textContent = s.waste_pct + '%';
+    document.getElementById('waCost').textContent = '₹' + s.waste_cost.toFixed(2);
+
+    const items = res.item_wise || [];
+    document.getElementById('waItemBody').innerHTML = items.length ? items.map(it => `
+      <tr>
+        <td>${it.item_id}</td>
+        <td><strong>${escapeHtml(it.item_name)}</strong></td>
+        <td>${it.prepared}</td>
+        <td>${it.sold}</td>
+        <td class="text-warning fw-semibold">${it.leftover}</td>
+        <td>${it.waste_pct}%</td>
+        <td class="text-danger fw-bold">₹${it.waste_cost.toFixed(2)}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="7" class="text-center text-muted py-3">No waste records match filters.</td></tr>';
+
+    if (waChart1) waChart1.destroy();
+    waChart1 = new Chart(document.getElementById('waItemChart'), {
+      type: 'bar',
+      data: {
+        labels: items.map(x => x.item_name),
+        datasets: [
+          { label: 'Waste Cost (₹)', data: items.map(x => x.waste_cost), backgroundColor: '#ef4444' },
+          { label: 'Leftover Units', data: items.map(x => x.leftover), backgroundColor: '#f59e0b' }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    const daily = res.daily || [];
+    if (waChart2) waChart2.destroy();
+    waChart2 = new Chart(document.getElementById('waDailyChart'), {
+      type: 'line',
+      data: {
+        labels: daily.map(x => x.date),
+        datasets: [
+          { label: 'Waste %', data: daily.map(x => x.waste_pct), borderColor: '#0f172a', tension: 0.3 },
+          { label: 'Waste Cost (₹)', data: daily.map(x => x.waste_cost), borderColor: '#06b6d4', yAxisID: 'y1', tension: 0.3 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { y: { beginAtZero: true }, y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } } }
+      }
+    });
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', loadWasteAnalytics);
+</script>
+{% endblock %}

@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block page_heading %}Events &amp; Calendar Management{% endblock %}
+{% block page_subtitle %}Adding or cancelling events automatically updates demand forecasts &amp; preparation recommendations{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-3"><i class="bi bi-calendar-plus text-info me-1"></i> Schedule Campus Event / Closure</h6>
+      <form onsubmit="addEvent(event)">
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Event Date *</label>
+          <input type="date" id="evDate" class="form-control form-control-sm" required>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Event Name *</label>
+          <input type="text" id="evName" class="form-control form-control-sm" required placeholder="e.g. Annual Tech Symposium">
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Event Type *</label>
+          <select id="evType" class="form-select form-select-sm" onchange="syncMultiplier()">
+            <option value="festival">College Festival (1.30x)</option>
+            <option value="sports">Sports Event (1.25x)</option>
+            <option value="special_program">Special Program (1.20x)</option>
+            <option value="exam">Examination Day (0.90x)</option>
+            <option value="holiday">Public Holiday (0.35x)</option>
+            <option value="canteen_closure">Unexpected Canteen Closure (0.0x)</option>
+          </select>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Meal Slot</label>
+            <select id="evSlot" class="form-select form-select-sm">
+              <option value="all">All Slots</option>
+              <option value="breakfast">Breakfast</option>
+              <option value="lunch">Lunch</option>
+              <option value="snacks">Snacks</option>
+              <option value="dinner">Dinner</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Attendance Mult.</label>
+            <input type="number" step="0.05" min="0" max="2.5" id="evMult" class="form-control form-control-sm" value="1.30">
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Notes</label>
+          <input type="text" id="evNotes" class="form-control form-control-sm" placeholder="Optional details">
+        </div>
+        <button type="submit" class="btn btn-cyan btn-sm w-100">
+          <i class="bi bi-check2-circle me-1"></i> Save Event &amp; Regenerate Forecasts
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2">Campus Calendar &amp; Canteen Events</h6>
+      <div class="table-responsive">
+        <table class="table table-hover table-sm align-middle">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Event Name</th>
+              <th>Type</th>
+              <th>Slot</th>
+              <th>Multiplier</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="eventsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const multDefaults = { festival: 1.30, sports: 1.25, special_program: 1.20, exam: 0.90, holiday: 0.35, canteen_closure: 0.0 };
+
+function syncMultiplier() {
+  const t = document.getElementById('evType').value;
+  document.getElementById('evMult').value = multDefaults[t] ?? 1.0;
+}
+
+async function loadEvents() {
+  try {
+    const res = await apiFetch('/api/events');
+    const rows = res.events || [];
+    const tbody = document.getElementById('eventsBody');
+    tbody.innerHTML = rows.length ? rows.map(ev => `
+      <tr>
+        <td>${ev.event_date}</td>
+        <td><strong>${escapeHtml(ev.event_name)}</strong><div class="small text-muted">${escapeHtml(ev.notes || '')}</div></td>
+        <td class="text-capitalize">${ev.event_type.replace('_', ' ')}</td>
+        <td>${ev.meal_slot}</td>
+        <td>${Number(ev.expected_attendance_multiplier).toFixed(2)}x</td>
+        <td><span class="badge bg-${ev.status==='active'?'success':'secondary'}">${ev.status}</span></td>
+        <td>
+          ${ev.status==='active'
+            ? `<button class="btn btn-sm btn-outline-danger" onclick="cancelEvent(${ev.id})">Cancel</button>`
+            : `<button class="btn btn-sm btn-outline-success" onclick="activateEvent(${ev.id})">Reactivate</button>`}
+        </td>
+      </tr>
+    `).join('') : '<tr><td colspan="7" class="text-center text-muted py-4">No events scheduled.</td></tr>';
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+async function addEvent(e) {
+  e.preventDefault();
+  try {
+    const res = await apiFetch('/api/events', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_date: document.getElementById('evDate').value,
+        event_name: document.getElementById('evName').value,
+        event_type: document.getElementById('evType').value,
+        meal_slot: document.getElementById('evSlot').value,
+        expected_attendance_multiplier: parseFloat(document.getElementById('evMult').value),
+        notes: document.getElementById('evNotes').value,
+      })
+    });
+    showAlert(res.message, 'success');
+    loadEvents();
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+async function cancelEvent(id) {
+  try {
+    const res = await apiFetch(`/api/events/${id}/cancel`, { method: 'POST' });
+    showAlert(res.message, 'warning');
+    loadEvents();
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+async function activateEvent(id) {
+  try {
+    const res = await apiFetch(`/api/events/${id}/activate`, { method: 'POST' });
+    showAlert(res.message, 'success');
+    loadEvents();
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  document.getElementById('evDate').valueAsDate = d;
+  loadEvents();
+});
+</script>
+{% endblock %}

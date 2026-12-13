@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block page_heading %}Smart Preparation Recommendations{% endblock %}
+{% block page_subtitle %}Compare Conservative, Balanced &amp; Availability policies bounded by food-safety limits{% endblock %}
+
+{% block content %}
+<div class="modern-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Service Date</label>
+      <input type="date" id="recDate" class="form-control form-control-sm" value="{{ default_date }}">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Weather</label>
+      <select id="recWeather" class="form-select form-select-sm">
+        <option value="sunny">Sunny</option>
+        <option value="cloudy">Cloudy</option>
+        <option value="rainy">Rainy</option>
+        <option value="hot">Hot</option>
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Shortage Penalty (₹/unit)</label>
+      <input type="number" step="1" min="0" id="recPenalty" class="form-control form-control-sm" value="{{ default_shortage_penalty }}">
+    </div>
+    <div class="col-md-3">
+      <button class="btn btn-cyan btn-sm w-100" onclick="loadRecommendations()">
+        <i class="bi bi-lightning-charge me-1"></i> Recalculate Policies
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3" id="recCardsContainer"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadRecommendations() {
+  try {
+    const res = await apiFetch('/api/recommendations', {
+      method: 'POST',
+      body: JSON.stringify({
+        forecast_date: document.getElementById('recDate').value,
+        weather_condition: document.getElementById('recWeather').value,
+        shortage_penalty: parseFloat(document.getElementById('recPenalty').value)
+      })
+    });
+    const rows = res.forecasts || [];
+    const host = document.getElementById('recCardsContainer');
+    if (!rows.length) {
+      host.innerHTML = '<div class="col-12"><div class="alert alert-info">No menu items or forecasts available.</div></div>';
+      return;
+    }
+    host.innerHTML = rows.map(r => {
+      const exp = r.explanation?.explanations || {};
+      return `
+        <div class="col-lg-6">
+          <div class="modern-card p-3 h-100">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+              <div>
+                <h6 class="fw-bold mb-0">${escapeHtml(r.item_name)} <span class="badge bg-light text-dark border text-capitalize">${r.meal_slot}</span></h6>
+                <div class="small text-muted">Predicted: <strong>${Number(r.predicted_demand).toFixed(1)}</strong> | Shelf-life: ${r.shelf_life_hours}h (${r.perishability_level}) | Safety Max: ${r.max_safe_prep_qty}</div>
+              </div>
+              <a class="btn btn-outline-primary btn-sm" href="/overrides">Override</a>
+            </div>
+            <div class="row g-2 text-center my-2">
+              <div class="col-4">
+                <div class="p-2 rounded border bg-light">
+                  <div class="small text-muted">Conservative</div>
+                  <div class="fs-5 fw-bold text-secondary">${r.recommended_conservative}</div>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="p-2 rounded border border-info bg-info bg-opacity-10">
+                  <div class="small fw-semibold text-info-emphasis">Balanced (Opt.)</div>
+                  <div class="fs-5 fw-bold text-dark">${r.recommended_balanced}</div>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="p-2 rounded border bg-light">
+                  <div class="small text-muted">Availability</div>
+                  <div class="fs-5 fw-bold text-primary">${r.recommended_availability}</div>
+                </div>
+              </div>
+            </div>
+            <div class="small text-muted mt-2">
+              <div><strong>Conservative:</strong> ${escapeHtml(exp.conservative || '')}</div>
+              <div class="mt-1"><strong>Balanced:</strong> ${escapeHtml(exp.balanced || '')}</div>
+              <div class="mt-1"><strong>Availability:</strong> ${escapeHtml(exp.availability || '')}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', loadRecommendations);
+</script>
+{% endblock %}

@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block page_heading %}User Management (Admin){% endblock %}
+{% block page_subtitle %}Manage Admin &amp; Canteen Manager accounts and role-based access control{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-3"><i class="bi bi-person-plus text-info me-1"></i> Create User Account</h6>
+      <form onsubmit="createUser(event)">
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Username *</label>
+          <input type="text" id="uUsername" class="form-control form-control-sm" required minlength="3">
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Full Name *</label>
+          <input type="text" id="uFullName" class="form-control form-control-sm" required>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Email</label>
+          <input type="email" id="uEmail" class="form-control form-control-sm">
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Role *</label>
+          <select id="uRole" class="form-select form-select-sm">
+            <option value="manager">Canteen Manager</option>
+            <option value="admin">Administrator</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Initial Password (min 8 chars) *</label>
+          <input type="password" id="uPassword" class="form-control form-control-sm" required minlength="8">
+        </div>
+        <button type="submit" class="btn btn-cyan btn-sm w-100">Create User</button>
+      </form>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2">Registered Users</h6>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Username</th>
+              <th>Full Name</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Last Login</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="usersBody">
+            {% for u in users %}
+            <tr>
+              <td>{{ u.id }}</td>
+              <td class="fw-semibold">{{ u.username }}</td>
+              <td>{{ u.full_name }}</td>
+              <td><span class="badge bg-{{ 'dark' if u.role=='admin' else 'info text-dark' }}">{{ u.role }}</span></td>
+              <td><span class="badge bg-{{ 'success' if u.is_active else 'secondary' }}">{{ 'Active' if u.is_active else 'Disabled' }}</span></td>
+              <td class="small text-muted">{{ u.last_login or 'Never' }}</td>
+              <td>
+                {% if u.id != current_user.id %}
+                <button class="btn btn-sm btn-outline-secondary" onclick="toggleUser({{ u.id }})">Toggle</button>
+                {% else %}
+                <span class="small text-muted">Current</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function createUser(e) {
+  e.preventDefault();
+  try {
+    const res = await apiFetch('/api/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: document.getElementById('uUsername').value.trim(),
+        full_name: document.getElementById('uFullName').value.trim(),
+        email: document.getElementById('uEmail').value.trim(),
+        role: document.getElementById('uRole').value,
+        password: document.getElementById('uPassword').value
+      })
+    });
+    showAlert(res.message, 'success');
+    setTimeout(() => location.reload(), 600);
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+async function toggleUser(id) {
+  try {
+    const res = await apiFetch(`/api/users/${id}/toggle`, { method: 'POST', body: '{}' });
+    showAlert(res.message, 'info');
+    setTimeout(() => location.reload(), 500);
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+</script>
+{% endblock %}

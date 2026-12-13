@@ -1,0 +1,3 @@
+dataset_file,source_label,date_start,date_end,row_count,description,disclaimer
+sample_data.csv,synthetic_labelled,2026-11-08,2026-12-10,264,33-day clearly labelled synthetic college canteen demand dataset for training and simulation.,Synthetic data - never presented as real canteen logs.
+sample_data.csv,spot_count_observed,2026-12-11,2026-12-12,16,2-day spot-count validation records calibrated against synthetic demand patterns.,Validation spot-count sample for demonstration and acceptance verification.

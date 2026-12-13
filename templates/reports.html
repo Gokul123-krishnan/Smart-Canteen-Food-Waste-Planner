@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block page_heading %}Downloadable Reports{% endblock %}
+{% block page_subtitle %}Export PDF (with embedded charts), multi-sheet Excel, and CSV reports{% endblock %}
+
+{% block content %}
+<div class="modern-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Start Date</label>
+      <input type="date" id="repStart" class="form-control form-control-sm">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">End Date</label>
+      <input type="date" id="repEnd" class="form-control form-control-sm">
+    </div>
+    <div class="col-md-2">
+      <button class="btn btn-outline-dark btn-sm w-100" onclick="previewReport()">Refresh Preview</button>
+    </div>
+    <div class="col-md-4 d-flex gap-2">
+      <button class="btn btn-danger btn-sm flex-grow-1" onclick="downloadReport('pdf')"><i class="bi bi-file-earmark-pdf me-1"></i> PDF</button>
+      <button class="btn btn-success btn-sm flex-grow-1" onclick="downloadReport('xlsx')"><i class="bi bi-file-earmark-excel me-1"></i> Excel</button>
+      <button class="btn btn-cyan btn-sm flex-grow-1" onclick="downloadReport('csv')"><i class="bi bi-filetype-csv me-1"></i> CSV</button>
+    </div>
+  </div>
+</div>
+
+<div class="modern-card p-3">
+  <h6 class="fw-bold mb-2">Report Scope Preview</h6>
+  <div id="reportPreviewHost" class="small text-muted">Loading report preview...</div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function getRepQs() {
+  return new URLSearchParams({
+    start_date: document.getElementById('repStart').value,
+    end_date: document.getElementById('repEnd').value
+  }).toString();
+}
+
+function downloadReport(fmt) {
+  window.location.href = `/reports/download/${fmt}?` + getRepQs();
+}
+
+async function previewReport() {
+  try {
+    const res = await apiFetch('/api/reports/preview?' + getRepQs());
+    const k = res.kpis;
+    document.getElementById('reportPreviewHost').innerHTML = `
+      <div class="row g-2 mb-2">
+        <div class="col-md-3"><strong>Sales Rows:</strong> ${res.sales_count}</div>
+        <div class="col-md-3"><strong>Prepared Units:</strong> ${k.total_prepared}</div>
+        <div class="col-md-3"><strong>Leftover Units:</strong> ${k.total_leftover} (${k.waste_percentage}%)</div>
+        <div class="col-md-3"><strong>Waste Cost:</strong> ₹${k.total_waste_cost.toFixed(2)}</div>
+      </div>
+      <div>Forecasts included: <strong>${res.forecasts_count}</strong> | Overrides included: <strong>${res.overrides_count}</strong> | Recommended Policy: <strong>${res.simulation?.recommended_policy || 'balanced'}</strong></div>
+    `;
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', previewReport);
+</script>
+{% endblock %}

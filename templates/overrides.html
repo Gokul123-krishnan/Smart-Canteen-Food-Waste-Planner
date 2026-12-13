@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block page_heading %}Manager Overrides &amp; Audit Log{% endblock %}
+{% block page_subtitle %}Manually override system recommendations with full accountability &amp; delta tracking{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-3"><i class="bi bi-sliders text-info me-1"></i> Record Manager Override</h6>
+      <form onsubmit="submitOverride(event)">
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Service Date *</label>
+          <input type="date" id="ovDate" class="form-control form-control-sm" value="{{ default_date }}" required>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Meal Slot *</label>
+          <select id="ovSlot" class="form-select form-select-sm">
+            <option value="breakfast">Breakfast</option>
+            <option value="lunch" selected>Lunch</option>
+            <option value="snacks">Snacks</option>
+            <option value="dinner">Dinner</option>
+          </select>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Menu Item *</label>
+          <select id="ovItemId" class="form-select form-select-sm" required>
+            {% for item in menu_items %}
+            <option value="{{ item.item_id }}">{{ item.item_name }} (Max safe: {{ item.max_safe_prep_qty }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Reference Policy *</label>
+          <select id="ovPolicy" class="form-select form-select-sm">
+            <option value="balanced" selected>Balanced Policy</option>
+            <option value="conservative">Conservative Policy</option>
+            <option value="availability">Availability Policy</option>
+          </select>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Manager Approved Qty *</label>
+          <input type="number" min="0" id="ovQty" class="form-control form-control-sm" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Override Reason *</label>
+          <textarea id="ovReason" class="form-control form-control-sm" rows="2" required placeholder="e.g. Visiting alumni delegation expected"></textarea>
+        </div>
+        <button type="submit" class="btn btn-cyan btn-sm w-100">
+          <i class="bi bi-check-lg me-1"></i> Save Override &amp; Audit Entry
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2">Manager Override Audit Log</h6>
+      <div class="table-responsive">
+        <table class="table table-hover table-sm align-middle">
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Date / Slot</th>
+              <th>Item</th>
+              <th>Predicted</th>
+              <th>Sys. Rec.</th>
+              <th>Approved</th>
+              <th>Delta</th>
+              <th>Manager &amp; Reason</th>
+            </tr>
+          </thead>
+          <tbody id="overridesBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadOverrides() {
+  try {
+    const res = await apiFetch('/api/overrides');
+    const rows = res.overrides || [];
+    document.getElementById('overridesBody').innerHTML = rows.length ? rows.map(o => `
+      <tr>
+        <td class="small text-muted">${o.created_at}</td>
+        <td>${o.override_date}<div class="small text-capitalize text-muted">${o.meal_slot} (${o.selected_policy})</div></td>
+        <td><strong>${escapeHtml(o.item_name)}</strong></td>
+        <td>${Number(o.original_predicted_qty).toFixed(1)}</td>
+        <td>${o.system_recommended_qty}</td>
+        <td class="fw-bold text-info">${o.manager_approved_qty}</td>
+        <td><span class="badge bg-${o.delta_from_recommendation>=0?'primary':'warning text-dark'}">${o.delta_from_recommendation>=0?'+':''}${o.delta_from_recommendation}</span></td>
+        <td class="small"><strong>${escapeHtml(o.manager_name)}</strong>: ${escapeHtml(o.override_reason)}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="8" class="text-center text-muted py-4">No manager overrides recorded yet.</td></tr>';
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+async function submitOverride(e) {
+  e.preventDefault();
+  try {
+    const res = await apiFetch('/api/overrides', {
+      method: 'POST',
+      body: JSON.stringify({
+        override_date: document.getElementById('ovDate').value,
+        meal_slot: document.getElementById('ovSlot').value,
+        item_id: document.getElementById('ovItemId').value,
+        selected_policy: document.getElementById('ovPolicy').value,
+        manager_approved_qty: parseInt(document.getElementById('ovQty').value, 10),
+        override_reason: document.getElementById('ovReason').value
+      })
+    });
+    showAlert(res.message + ` (Delta: ${res.delta_from_recommendation})`, 'success');
+    loadOverrides();
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', loadOverrides);
+</script>
+{% endblock %}

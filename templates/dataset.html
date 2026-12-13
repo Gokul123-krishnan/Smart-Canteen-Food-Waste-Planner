@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block page_heading %}Dataset &amp; Data Quality Management{% endblock %}
+{% block page_subtitle %}Upload CSV logs, validate missing/duplicate/outlier records &amp; inspect data provenance{% endblock %}
+
+{% block content %}
+<div class="alert alert-warning small d-flex align-items-center justify-content-between flex-wrap gap-2">
+  <div>
+    <i class="bi bi-info-circle-fill me-1"></i>
+    <strong>Data Transparency Policy:</strong> Synthetic demand data is always clearly labelled (<code>synthetic_labelled</code>) alongside validation spot counts (<code>spot_count_observed</code>) and never presented as real canteen logs.
+  </div>
+  <button class="btn btn-navy btn-sm" onclick="loadSampleData()">
+    <i class="bi bi-cloud-download me-1"></i> Load 5-Week Sample Dataset + 2-Day Spot Counts
+  </button>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-5">
+    <div class="modern-card p-3 h-100">
+      <h6 class="fw-bold mb-2"><i class="bi bi-upload text-info me-1"></i> Upload CSV Daily Sales Dataset</h6>
+      <p class="small text-muted">Required columns: <code>service_date, meal_slot, item_id, units_prepared, units_sold, leftover_units, price_band, event_flag, day_type</code></p>
+      <form onsubmit="uploadCsv(event)">
+        <div class="mb-3">
+          <input type="file" id="csvFile" accept=".csv" class="form-control form-control-sm" required>
+        </div>
+        <button type="submit" class="btn btn-cyan btn-sm w-100">Validate &amp; Import CSV</button>
+      </form>
+      <div id="uploadReportBox" class="mt-3 small"></div>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="modern-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Dataset Provenance Breakdown</h6>
+      <div class="table-responsive mb-3">
+        <table class="table table-sm align-middle">
+          <thead><tr><th>Source Label</th><th>Rows</th><th>Date Start</th><th>Date End</th></tr></thead>
+          <tbody id="sourceSummaryBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modern-card p-3">
+  <h6 class="fw-bold mb-2">Immutable Data Cleaning &amp; Validation Log</h6>
+  <div class="table-responsive" style="max-height: 360px;">
+    <table class="table table-sm table-hover align-middle">
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Batch</th>
+          <th>Ref</th>
+          <th>Issue Type</th>
+          <th>Action Taken</th>
+        </tr>
+      </thead>
+      <tbody id="cleaningLogsBody"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadDatasetSummary() {
+  try {
+    const res = await apiFetch('/api/dataset/cleaning-logs');
+    const srcs = res.source_summary || [];
+    document.getElementById('sourceSummaryBody').innerHTML = srcs.length ? srcs.map(s => `
+      <tr>
+        <td>${sourceBadge(s.data_source)}</td>
+        <td><strong>${s.row_count}</strong></td>
+        <td>${s.min_date}</td>
+        <td>${s.max_date}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="4" class="text-muted text-center">No dataset rows loaded yet.</td></tr>';
+
+    const logs = res.cleaning_logs || [];
+    document.getElementById('cleaningLogsBody').innerHTML = logs.length ? logs.map(l => `
+      <tr>
+        <td class="small text-muted">${l.created_at}</td>
+        <td class="small"><code>${escapeHtml(l.batch_id)}</code></td>
+        <td class="small">${escapeHtml(l.record_ref || '')}</td>
+        <td><span class="badge bg-warning text-dark">${escapeHtml(l.issue_type)}</span></td>
+        <td class="small">${escapeHtml(l.action_taken)}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="5" class="text-muted text-center">No cleaning issues logged.</td></tr>';
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+async function loadSampleData() {
+  try {
+    const res = await apiFetch('/api/dataset/load-sample', { method: 'POST', body: '{}' });
+    showAlert(`${res.message} (Menu: +${res.counts.menu_added}, Sales: +${res.counts.sales_added})`, 'success');
+    loadDatasetSummary();
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+async function uploadCsv(e) {
+  e.preventDefault();
+  const fileInput = document.getElementById('csvFile');
+  if (!fileInput.files.length) return;
+  const fd = new FormData();
+  fd.append('file', fileInput.files[0]);
+  try {
+    const res = await apiFetch('/api/dataset/upload', { method: 'POST', body: fd });
+    const s = res.summary || {};
+    document.getElementById('uploadReportBox').innerHTML = `
+      <div class="alert alert-success py-2">
+        <strong>${escapeHtml(res.message)}</strong><br>
+        Missing/Invalid: ${s.missing_values || 0} | Duplicates: ${s.duplicates || 0} |
+        Qty Mismatches: ${s.quantity_mismatches || 0} | Outliers: ${s.outliers || 0} | Unknown Items: ${s.unknown_items || 0}
+      </div>
+    `;
+    loadDatasetSummary();
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', loadDatasetSummary);
+</script>
+{% endblock %}

@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block page_heading %}Model Performance &amp; Experiment History{% endblock %}
+{% block page_subtitle %}Chronological train/test comparison across Moving Average, Seasonal Baseline, Linear Regression &amp; Random Forest{% endblock %}
+
+{% block content %}
+<div class="modern-card p-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+  <div>
+    <div class="fw-bold">Train &amp; Benchmark All 4 Demand Models</div>
+    <div class="small text-muted" id="mpVersionInfo">Uses strict chronological splitting (no random shuffling) and censored stock-out adjustment.</div>
+  </div>
+  <div class="d-flex gap-2">
+    <select id="mpPreferred" class="form-select form-select-sm" style="width:210px;">
+      <option value="">Auto-Select Best RMSE</option>
+      <option value="random_forest">Force Random Forest</option>
+      <option value="linear_regression">Force Linear Regression</option>
+      <option value="seasonal_baseline">Force Seasonal Baseline</option>
+      <option value="moving_average">Force Moving Average</option>
+    </select>
+    <button class="btn btn-cyan btn-sm" onclick="trainModels()">
+      <i class="bi bi-play-circle me-1"></i> Retrain Models
+    </button>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="modern-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Chronological Validation Comparison</h6>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>MAE</th>
+              <th>RMSE</th>
+              <th>MAPE (%)</th>
+              <th>Censoring Rate</th>
+              <th>Train / Test</th>
+              <th>Active</th>
+            </tr>
+          </thead>
+          <tbody id="mpOverallBody"></tbody>
+        </table>
+      </div>
+      <div id="mpNotesBox" class="small text-muted mt-2"></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="modern-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Model RMSE &amp; MAE Comparison</h6>
+      <div class="chart-box"><canvas id="mpCompareChart"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2">Forecast Error by Food Item (Active Model)</h6>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+          <thead><tr><th>Item</th><th>MAE</th><th>RMSE</th><th>MAPE %</th><th>Censoring %</th></tr></thead>
+          <tbody id="mpItemBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2">Experiment &amp; Version History</h6>
+      <div class="table-responsive" style="max-height:320px;">
+        <table class="table table-sm table-hover align-middle">
+          <thead><tr><th>Time</th><th>Type</th><th>Version</th><th>Status</th><th>Notes</th></tr></thead>
+          <tbody id="mpExpBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let mpChart = null;
+
+async function trainModels() {
+  try {
+    const res = await apiFetch('/api/models/train', {
+      method: 'POST',
+      body: JSON.stringify({ preferred_model: document.getElementById('mpPreferred').value || null })
+    });
+    showAlert(`Model training complete (${res.model_version}): Best = ${res.best_model_name}`, 'success');
+    loadModelMetrics();
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+async function loadModelMetrics() {
+  try {
+    const res = await apiFetch('/api/models/metrics');
+    document.getElementById('mpVersionInfo').textContent = res.latest_version
+      ? `Active Saved Version: ${res.latest_version}`
+      : 'No model trained yet. Click Retrain Models after loading data.';
+
+    const ov = res.overall_metrics || [];
+    document.getElementById('mpOverallBody').innerHTML = ov.length ? ov.map(m => `
+      <tr class="${m.is_active ? 'table-info' : ''}">
+        <td class="fw-bold">${escapeHtml(m.model_name)}</td>
+        <td>${m.mae ?? 'N/A'}</td>
+        <td>${m.rmse ?? 'N/A'}</td>
+        <td>${m.mape !== null ? m.mape + '%' : 'N/A'}</td>
+        <td>${((m.censoring_rate || 0) * 100).toFixed(1)}%</td>
+        <td>${m.train_rows} / ${m.test_rows}</td>
+        <td>${m.is_active ? '<span class="badge bg-success">Active</span>' : ''}</td>
+      </tr>
+    `).join('') : '<tr><td colspan="7" class="text-muted text-center">No evaluation metrics yet.</td></tr>';
+
+    if (ov.length && ov[0].notes) {
+      document.getElementById('mpNotesBox').textContent = ov[0].notes;
+    }
+
+    if (mpChart) mpChart.destroy();
+    const chartRows = ov.filter(x => x.rmse !== null);
+    mpChart = new Chart(document.getElementById('mpCompareChart'), {
+      type: 'bar',
+      data: {
+        labels: chartRows.map(x => x.model_name),
+        datasets: [
+          { label: 'MAE', data: chartRows.map(x => x.mae), backgroundColor: '#06b6d4' },
+          { label: 'RMSE', data: chartRows.map(x => x.rmse), backgroundColor: '#0f172a' }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    const pi = res.per_item_metrics || [];
+    document.getElementById('mpItemBody').innerHTML = pi.length ? pi.map(it => `
+      <tr>
+        <td><strong>${escapeHtml(it.item_name || it.item_id)}</strong></td>
+        <td>${it.mae ?? 'N/A'}</td>
+        <td>${it.rmse ?? 'N/A'}</td>
+        <td>${it.mape !== null ? it.mape + '%' : 'N/A'}</td>
+        <td>${((it.censoring_rate || 0) * 100).toFixed(1)}%</td>
+      </tr>
+    `).join('') : '<tr><td colspan="5" class="text-muted text-center">No per-item metrics yet.</td></tr>';
+
+    const exp = res.experiment_logs || [];
+    document.getElementById('mpExpBody').innerHTML = exp.map(e => `
+      <tr>
+        <td class="small text-muted">${e.created_at}</td>
+        <td><span class="badge bg-light text-dark border">${escapeHtml(e.experiment_type)}</span></td>
+        <td class="small"><code>${escapeHtml(e.model_version || '-')}</code></td>
+        <td><span class="badge bg-info text-dark">${escapeHtml(e.status)}</span></td>
+        <td class="small">${escapeHtml(e.notes)}</td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', loadModelMetrics);
+</script>
+{% endblock %}

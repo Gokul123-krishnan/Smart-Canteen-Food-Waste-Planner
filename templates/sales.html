@@ -1,0 +1,370 @@
+{% extends "base.html" %}
+{% block page_heading %}Daily Sales &amp; Kitchen Entry{% endblock %}
+{% block page_subtitle %}Enter daily service logs with Prepared = Sold + Leftover validation &amp; raw audit preservation{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-3"><i class="bi bi-plus-square text-info me-1"></i> Record Daily Canteen Sales</h6>
+      <form id="salesForm" onsubmit="submitSale(event, false)">
+        <div class="row g-2">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Service Date *</label>
+            <input type="date" id="sDate" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Meal Slot *</label>
+            <select id="sSlot" class="form-select form-select-sm">
+              <option value="breakfast">Breakfast</option>
+              <option value="lunch" selected>Lunch</option>
+              <option value="snacks">Snacks</option>
+              <option value="dinner">Dinner</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-semibold">Menu Item *</label>
+            <select id="sItemId" class="form-select form-select-sm" required>
+              {% for item in menu_items %}
+              <option value="{{ item.item_id }}">{{ item.item_name }} ({{ item.item_id }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Prepared *</label>
+            <input type="number" min="0" id="sPrepared" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Sold *</label>
+            <input type="number" min="0" id="sSold" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Leftover *</label>
+            <input type="number" min="0" id="sLeftover" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Other Disposal</label>
+            <input type="number" min="0" id="sDisposal" class="form-control form-control-sm" value="0">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Price Band</label>
+            <select id="sPriceBand" class="form-select form-select-sm">
+              <option value="budget">Budget</option>
+              <option value="standard" selected>Standard</option>
+              <option value="premium">Premium</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Day Type</label>
+            <select id="sDayType" class="form-select form-select-sm">
+              <option value="weekday">Weekday</option>
+              <option value="weekend">Weekend</option>
+              <option value="holiday">Holiday</option>
+              <option value="exam">Exam</option>
+              <option value="event">Event</option>
+              <option value="closure">Closure</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Weather</label>
+            <select id="sWeather" class="form-select form-select-sm">
+              <option value="sunny">Sunny</option>
+              <option value="cloudy">Cloudy</option>
+              <option value="rainy">Rainy</option>
+              <option value="hot">Hot</option>
+              <option value="cold">Cold</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Special Event Name</label>
+            <input type="text" id="sEventName" class="form-control form-control-sm" placeholder="Optional">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Data Source Label</label>
+            <select id="sDataSource" class="form-select form-select-sm">
+              <option value="manual_approved" selected>Manual Approved Log</option>
+              <option value="spot_count_observed">Spot Count Observed</option>
+              <option value="synthetic_labelled">Synthetic Labelled</option>
+            </select>
+          </div>
+          <div class="col-12 d-flex flex-wrap gap-3 mt-2">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="sEventFlag">
+              <label class="form-check-label small" for="sEventFlag">Event Active</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="sExamFlag">
+              <label class="form-check-label small" for="sExamFlag">Exam Schedule</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="sStockoutFlag">
+              <label class="form-check-label small" for="sStockoutFlag">Sold Out Early (Stock-Out)</label>
+            </div>
+          </div>
+        </div>
+
+        <div id="salesBalancePreview" class="small text-muted mt-2">
+          Balance check: Prepared = Sold + Leftover (when Other Disposal = 0)
+        </div>
+
+        <div id="salesMismatchAlert" class="alert alert-warning mt-3 d-none small">
+          <div id="salesMismatchText" class="mb-2"></div>
+          <button type="button" class="btn btn-sm btn-warning" onclick="submitSale(null, true)">
+            Preserve Raw Entry &amp; Save with Warning Flag
+          </button>
+        </div>
+
+        <div id="salesFormError" class="alert alert-danger mt-3 d-none small"></div>
+
+        <button type="submit" id="sSubmitBtn" class="btn btn-cyan btn-sm w-100 mt-3">
+          <i class="bi bi-save me-1"></i> Validate &amp; Save Sales Record
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    <div class="modern-card p-3">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold mb-0">Recent Daily Sales Records</h6>
+        <button class="btn btn-outline-secondary btn-sm" onclick="loadSales()"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+      </div>
+      <div class="table-responsive" style="max-height: 520px;">
+        <table class="table table-sm table-hover align-middle">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Slot</th>
+              <th>Item</th>
+              <th>Prep / Sold / Left</th>
+              <th>Stock-Out</th>
+              <th>Validation</th>
+              <th>Source</th>
+              <th>Fix</th>
+            </tr>
+          </thead>
+          <tbody id="salesTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Correction Modal -->
+<div class="modal fade" id="correctSaleModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header bg-dark text-white">
+        <h6 class="modal-title">Correct Flagged Sales Record (Preserves Raw Log)</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <form onsubmit="submitCorrection(event)">
+        <div class="modal-body">
+          <input type="hidden" id="cSaleId">
+          <div class="row g-2">
+            <div class="col-3">
+              <label class="form-label small">Prepared</label>
+              <input type="number" min="0" id="cPrepared" class="form-control form-control-sm" required oninput="updateCorrBalance()">
+            </div>
+            <div class="col-3">
+              <label class="form-label small">Sold</label>
+              <input type="number" min="0" id="cSold" class="form-control form-control-sm" required oninput="updateCorrBalance()">
+            </div>
+            <div class="col-3">
+              <label class="form-label small">Leftover</label>
+              <input type="number" min="0" id="cLeftover" class="form-control form-control-sm" required oninput="updateCorrBalance()">
+            </div>
+            <div class="col-3">
+              <label class="form-label small">Other Disp.</label>
+              <input type="number" min="0" id="cDisposal" class="form-control form-control-sm" value="0" required oninput="updateCorrBalance()">
+            </div>
+            <div class="col-12">
+              <div id="corrBalancePreview" class="small"></div>
+            </div>
+            <div class="col-12">
+              <label class="form-label small">Correction Reason *</label>
+              <input type="text" id="cReason" class="form-control form-control-sm" required placeholder="e.g. Verified kitchen tray count">
+            </div>
+          </div>
+          <div id="corrError" class="alert alert-danger mt-2 mb-0 d-none small"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="submit" class="btn btn-cyan btn-sm">Apply Correction</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let correctModalObj;
+let salesCache = [];
+
+function updateSalesBalance() {
+  const prep = parseInt(document.getElementById('sPrepared').value || '0', 10);
+  const sold = parseInt(document.getElementById('sSold').value || '0', 10);
+  const left = parseInt(document.getElementById('sLeftover').value || '0', 10);
+  const disp = parseInt(document.getElementById('sDisposal').value || '0', 10);
+  const total = sold + left + disp;
+  const el = document.getElementById('salesBalancePreview');
+  if (isNaN(prep)) return;
+  if (prep === total) {
+    el.className = 'small text-success mt-2 fw-semibold';
+    el.textContent = `Balance OK: Prepared (${prep}) = Sold (${sold}) + Leftover (${left}) + Other Disposal (${disp})`;
+  } else {
+    el.className = 'small text-warning-emphasis mt-2 fw-semibold';
+    el.textContent = `Mismatch: Prepared (${prep}) != Sold + Leftover + Disposal (${total})`;
+  }
+}
+
+function updateCorrBalance() {
+  const prep = parseInt(document.getElementById('cPrepared').value || '0', 10);
+  const sold = parseInt(document.getElementById('cSold').value || '0', 10);
+  const left = parseInt(document.getElementById('cLeftover').value || '0', 10);
+  const disp = parseInt(document.getElementById('cDisposal').value || '0', 10);
+  const total = sold + left + disp;
+  const el = document.getElementById('corrBalancePreview');
+  if (prep === total) {
+    el.className = 'small text-success fw-semibold';
+    el.textContent = `Balanced: ${prep} = ${sold} + ${left} + ${disp}`;
+  } else {
+    el.className = 'small text-danger fw-semibold';
+    el.textContent = `Unbalanced: Prepared (${prep}) != Sold (${sold}) + Leftover (${left}) + Disposal (${disp}) = ${total}`;
+  }
+}
+
+async function submitSale(e, allowWarning) {
+  if (e) e.preventDefault();
+  const btn = document.getElementById('sSubmitBtn');
+  const errBox = document.getElementById('salesFormError');
+  errBox.classList.add('d-none');
+  btn.disabled = true;
+
+  const payload = {
+    service_date: document.getElementById('sDate').value,
+    meal_slot: document.getElementById('sSlot').value,
+    item_id: document.getElementById('sItemId').value,
+    units_prepared: parseInt(document.getElementById('sPrepared').value, 10),
+    units_sold: parseInt(document.getElementById('sSold').value, 10),
+    leftover_units: parseInt(document.getElementById('sLeftover').value, 10),
+    other_disposal_units: parseInt(document.getElementById('sDisposal').value || '0', 10),
+    price_band: document.getElementById('sPriceBand').value,
+    day_type: document.getElementById('sDayType').value,
+    weather_condition: document.getElementById('sWeather').value,
+    special_event_name: document.getElementById('sEventName').value,
+    data_source: document.getElementById('sDataSource').value,
+    event_flag: document.getElementById('sEventFlag').checked ? 1 : 0,
+    exam_schedule: document.getElementById('sExamFlag').checked ? 1 : 0,
+    stock_out_indicator: document.getElementById('sStockoutFlag').checked ? 1 : 0,
+    allow_warning: allowWarning
+  };
+  try {
+    const res = await apiFetch('/api/sales', { method: 'POST', body: JSON.stringify(payload) });
+    document.getElementById('salesMismatchAlert').classList.add('d-none');
+    document.getElementById('sPrepared').value = '';
+    document.getElementById('sSold').value = '';
+    document.getElementById('sLeftover').value = '';
+    document.getElementById('sDisposal').value = '0';
+    showAlert(res.message, 'success');
+    loadSales();
+  } catch (err) {
+    if (err.status === 422 && err.payload && err.payload.requires_confirmation) {
+      document.getElementById('salesMismatchText').textContent = (err.payload.validation.warnings || []).join(' ');
+      document.getElementById('salesMismatchAlert').classList.remove('d-none');
+    } else if (err.status === 409) {
+      const existing = salesCache.find(
+        x => x.service_date === payload.service_date && x.meal_slot === payload.meal_slot && x.item_id === payload.item_id
+      );
+      errBox.innerHTML = escapeHtml(err.message) + (existing
+        ? ` <button type="button" class="btn btn-sm btn-outline-danger ms-2" onclick="openCorrection(${existing.id})">Edit / Fix Existing #${existing.id}</button>`
+        : '');
+      errBox.classList.remove('d-none');
+      showAlert(err.message, 'danger');
+    } else {
+      errBox.textContent = err.message;
+      errBox.classList.remove('d-none');
+      showAlert(err.message, 'danger');
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadSales() {
+  try {
+    const res = await apiFetch('/api/sales');
+    salesCache = res.sales || [];
+    const tbody = document.getElementById('salesTableBody');
+    if (!salesCache.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No sales records logged yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = salesCache.map(s => `
+      <tr>
+        <td>${s.service_date}</td>
+        <td class="text-capitalize">${s.meal_slot}</td>
+        <td><strong>${escapeHtml(s.item_name)}</strong></td>
+        <td>${s.units_prepared} / ${s.units_sold} / ${s.leftover_units}${s.other_disposal_units ? ` <span class="badge bg-secondary">+${s.other_disposal_units} disp</span>` : ''}</td>
+        <td>${s.stock_out_indicator ? '<span class="badge bg-danger">Stock-Out</span>' : '<span class="badge bg-light text-dark">OK</span>'}</td>
+        <td><span class="badge bg-${s.validation_status==='valid'?'success':(s.validation_status==='corrected'?'info text-dark':'warning text-dark')}">${s.validation_status}</span></td>
+        <td>${sourceBadge(s.data_source)}</td>
+        <td><button class="btn btn-sm btn-outline-secondary" onclick="openCorrection(${s.id})"><i class="bi bi-wrench"></i></button></td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+function openCorrection(id) {
+  const s = salesCache.find(x => x.id === id);
+  if (!s) return;
+  document.getElementById('cSaleId').value = id;
+  document.getElementById('cPrepared').value = s.units_prepared;
+  document.getElementById('cSold').value = s.units_sold;
+  document.getElementById('cLeftover').value = s.leftover_units;
+  document.getElementById('cDisposal').value = s.other_disposal_units || 0;
+  document.getElementById('cReason').value = '';
+  document.getElementById('corrError').classList.add('d-none');
+  updateCorrBalance();
+  correctModalObj.show();
+}
+
+async function submitCorrection(e) {
+  e.preventDefault();
+  const id = document.getElementById('cSaleId').value;
+  const errBox = document.getElementById('corrError');
+  errBox.classList.add('d-none');
+  try {
+    const res = await apiFetch(`/api/sales/${id}/correct`, {
+      method: 'POST',
+      body: JSON.stringify({
+        units_prepared: parseInt(document.getElementById('cPrepared').value, 10),
+        units_sold: parseInt(document.getElementById('cSold').value, 10),
+        leftover_units: parseInt(document.getElementById('cLeftover').value, 10),
+        other_disposal_units: parseInt(document.getElementById('cDisposal').value || '0', 10),
+        correction_reason: document.getElementById('cReason').value,
+      })
+    });
+    correctModalObj.hide();
+    document.getElementById('salesFormError').classList.add('d-none');
+    showAlert(res.message, 'success');
+    loadSales();
+  } catch (err) {
+    errBox.textContent = err.message;
+    errBox.classList.remove('d-none');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('sDate').valueAsDate = new Date();
+  ['sPrepared', 'sSold', 'sLeftover', 'sDisposal'].forEach(id => {
+    document.getElementById(id).addEventListener('input', updateSalesBalance);
+  });
+  correctModalObj = new bootstrap.Modal(document.getElementById('correctSaleModal'));
+  loadSales();
+});
+</script>
+{% endblock %}

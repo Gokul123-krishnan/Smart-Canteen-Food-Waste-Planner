@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block page_heading %}Date-Wise Inventory Management{% endblock %}
+{% block page_subtitle %}Track daily prepared batches, closing stocks, disposals &amp; shelf-life status{% endblock %}
+
+{% block content %}
+<div class="modern-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Filter Date</label>
+      <input type="date" id="invDateFilter" class="form-control form-control-sm">
+    </div>
+    <div class="col-md-4">
+      <label class="form-label small fw-semibold">Filter Item</label>
+      <select id="invItemFilter" class="form-select form-select-sm">
+        <option value="">All Items</option>
+        {% for item in menu_items %}
+        <option value="{{ item.item_id }}">{{ item.item_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <button class="btn btn-cyan btn-sm" onclick="loadInventory()"><i class="bi bi-search me-1"></i> Filter Records</button>
+    </div>
+  </div>
+</div>
+
+<div class="modern-card p-3">
+  <div class="table-responsive">
+    <table class="table table-hover table-sm align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Meal Slot</th>
+          <th>Item</th>
+          <th>Opening</th>
+          <th>Prepared</th>
+          <th>Sold</th>
+          <th>Leftover</th>
+          <th>Disposal</th>
+          <th>Closing</th>
+          <th>Shelf-Life Status</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody id="inventoryBody"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadInventory() {
+  const qs = new URLSearchParams({
+    record_date: document.getElementById('invDateFilter').value,
+    item_id: document.getElementById('invItemFilter').value
+  });
+  try {
+    const res = await apiFetch('/api/inventory?' + qs.toString());
+    const rows = res.inventory || [];
+    const tbody = document.getElementById('inventoryBody');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted py-4">No inventory records match filter.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map(r => `
+      <tr>
+        <td>${r.record_date}</td>
+        <td class="text-capitalize">${r.meal_slot}</td>
+        <td><strong>${escapeHtml(r.item_name)}</strong> (${r.shelf_life_hours}h)</td>
+        <td>${r.opening_stock}</td>
+        <td>${r.prepared_qty}</td>
+        <td>${r.sold_qty}</td>
+        <td>${r.leftover_qty}</td>
+        <td>${r.disposal_qty}</td>
+        <td>${r.closing_stock}</td>
+        <td><span class="badge bg-${r.shelf_life_status==='fresh'?'success':(r.shelf_life_status==='near_expiry'?'warning text-dark':'danger')}">${r.shelf_life_status}</span></td>
+        <td class="small text-muted">${escapeHtml(r.notes || '')}</td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+document.addEventListener('DOMContentLoaded', loadInventory);
+</script>
+{% endblock %}

@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block page_heading %}Cost &amp; Decision Simulation Engine{% endblock %}
+{% block page_subtitle %}Compare Conservative, Balanced &amp; Availability policies under custom shortage penalty &amp; cost assumptions{% endblock %}
+
+{% block content %}
+<div class="modern-card p-3 mb-3">
+  <form onsubmit="runSimulation(event)">
+    <div class="row g-2 align-items-end">
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Forecast Date</label>
+        <input type="date" id="simDate" class="form-control form-control-sm" value="{{ default_date }}">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Item Scope</label>
+        <select id="simItemId" class="form-select form-select-sm">
+          <option value="">All Menu Items</option>
+          {% for item in menu_items %}
+          <option value="{{ item.item_id }}">{{ item.item_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Shortage Penalty (₹)</label>
+        <input type="number" step="1" min="0" id="simPenalty" class="form-control form-control-sm" value="{{ cost_assumptions.shortage_penalty_per_unit }}">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Perishability Factor</label>
+        <input type="number" step="0.1" min="0.5" max="3.0" id="simPerish" class="form-control form-control-sm" value="{{ cost_assumptions.perishability_holding_factor }}">
+      </div>
+      <div class="col-md-1">
+        <label class="form-label small fw-semibold">Horizon (d)</label>
+        <input type="number" min="1" max="90" id="simHorizon" class="form-control form-control-sm" value="{{ cost_assumptions.horizon_days }}">
+      </div>
+      <div class="col-md-3 d-flex gap-2">
+        <button type="submit" class="btn btn-cyan btn-sm flex-grow-1">
+          <i class="bi bi-play-fill me-1"></i> Run Simulation
+        </button>
+        <button type="button" class="btn btn-outline-dark btn-sm" onclick="saveAndRun()">Save Defaults</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-lg-7">
+    <div class="modern-card p-3 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold mb-0">Three-Policy Comparison Table</h6>
+        <span class="badge bg-info text-dark" id="simRecommendedBadge">Recommended: --</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+          <thead>
+            <tr>
+              <th>Policy</th>
+              <th>Exp. Leftover</th>
+              <th>Exp. Stockouts</th>
+              <th>Waste Cost (₹)</th>
+              <th>Lost Sales (₹)</th>
+              <th>Total Cost (₹)</th>
+              <th>Savings vs +15% Naive</th>
+            </tr>
+          </thead>
+          <tbody id="simTableBody"></tbody>
+        </table>
+      </div>
+      <div id="simAssumptionsBox" class="alert alert-light border small mt-2 mb-0"></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="modern-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Expected Cost Trade-Off Chart</h6>
+      <div class="chart-box"><canvas id="simCostChart"></canvas></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let simChart = null;
+
+function saveAndRun() {
+  runSimulation(null, true);
+}
+
+async function runSimulation(e, saveDefaults = false) {
+  if (e) e.preventDefault();
+  try {
+    const res = await apiFetch('/api/simulation/run', {
+      method: 'POST',
+      body: JSON.stringify({
+        forecast_date: document.getElementById('simDate').value,
+        item_id: document.getElementById('simItemId').value || null,
+        shortage_penalty: parseFloat(document.getElementById('simPenalty').value),
+        perishability_factor: parseFloat(document.getElementById('simPerish').value),
+        horizon_days: parseInt(document.getElementById('simHorizon').value, 10),
+        save_assumptions: saveDefaults
+      })
+    });
+
+    document.getElementById('simRecommendedBadge').textContent = 'Recommended: ' + res.recommended_policy.toUpperCase();
+    const rows = res.comparison_table || [];
+    document.getElementById('simTableBody').innerHTML = rows.map(c => `
+      <tr class="${c.policy === res.recommended_policy ? 'table-info' : ''}">
+        <td class="fw-bold">${escapeHtml(c.label)}</td>
+        <td>${c.expected_leftover_qty}</td>
+        <td>${c.expected_stockout_qty}</td>
+        <td>₹${c.expected_waste_cost.toFixed(2)}</td>
+        <td>₹${c.expected_lost_sales_cost.toFixed(2)}</td>
+        <td class="fw-bold">₹${c.expected_total_cost.toFixed(2)}</td>
+        <td class="${c.cost_savings_vs_naive >= 0 ? 'text-success' : 'text-danger'} fw-semibold">
+          ${c.cost_savings_vs_naive >= 0 ? '+' : ''}₹${c.cost_savings_vs_naive.toFixed(2)}
+        </td>
+      </tr>
+    `).join('');
+
+    const a = res.assumptions || {};
+    document.getElementById('simAssumptionsBox').innerHTML =
+      `<strong>Explicit Assumptions &amp; Horizon:</strong> Horizon = <strong>${a.horizon_days} days</strong> | ` +
+      `Shortage Penalty = <strong>₹${a.shortage_penalty_per_unit}</strong>/unit | ` +
+      `Perishability Factor = <strong>${a.perishability_holding_factor}x</strong> | ` +
+      `Baseline Reference = ${escapeHtml(a.baseline_reference || '')}.`;
+
+    if (simChart) simChart.destroy();
+    simChart = new Chart(document.getElementById('simCostChart'), {
+      type: 'bar',
+      data: {
+        labels: rows.map(r => r.label),
+        datasets: [
+          { label: 'Food Waste Cost (₹)', data: rows.map(r => r.expected_waste_cost), backgroundColor: '#f59e0b' },
+          { label: 'Lost Sales Cost (₹)', data: rows.map(r => r.expected_lost_sales_cost), backgroundColor: '#ef4444' }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true } } }
+    });
+    if (saveDefaults) showAlert('Default cost assumptions saved.', 'success');
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => runSimulation(null, false));
+</script>
+{% endblock %}

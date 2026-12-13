@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block page_heading %}Demand Forecasting{% endblock %}
+{% block page_subtitle %}Censoring-aware ML &amp; baseline forecasting with 90% confidence intervals{% endblock %}
+
+{% block content %}
+<div class="modern-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Forecast Date</label>
+      <input type="date" id="fDate" class="form-control form-control-sm" value="{{ default_date }}">
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Meal Slot</label>
+      <select id="fSlot" class="form-select form-select-sm">
+        <option value="all" selected>All Meal Slots</option>
+        <option value="breakfast">Breakfast</option>
+        <option value="lunch">Lunch</option>
+        <option value="snacks">Snacks</option>
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Weather Condition</label>
+      <select id="fWeather" class="form-select form-select-sm">
+        <option value="sunny">Sunny</option>
+        <option value="cloudy">Cloudy</option>
+        <option value="rainy">Rainy</option>
+        <option value="hot">Hot</option>
+        <option value="cold">Cold</option>
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Forecasting Model</label>
+      <select id="fModel" class="form-select form-select-sm">
+        <option value="">Auto (Best Chronological Model)</option>
+        <option value="random_forest">Random Forest Regression</option>
+        <option value="linear_regression">Linear Regression</option>
+        <option value="seasonal_baseline">Seasonal / Rolling Baseline</option>
+        <option value="moving_average">Moving Average Baseline</option>
+      </select>
+    </div>
+    <div class="col-md-3">
+      <button class="btn btn-cyan btn-sm w-100" onclick="runForecast()">
+        <i class="bi bi-cpu me-1"></i> Generate Demand Forecast
+      </button>
+    </div>
+  </div>
+  <div id="forecastMetaBanner" class="mt-2 small text-muted"></div>
+</div>
+
+<div class="modern-card p-3 mb-3">
+  <div class="chart-box"><canvas id="forecastChart"></canvas></div>
+</div>
+
+<div class="modern-card p-3">
+  <div class="table-responsive">
+    <table class="table table-hover table-sm align-middle">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Slot</th>
+          <th>Item</th>
+          <th>Model</th>
+          <th>Predicted Demand</th>
+          <th>90% Confidence Interval</th>
+          <th>Censoring</th>
+          <th>Balanced Rec.</th>
+          <th>Events / Notes</th>
+        </tr>
+      </thead>
+      <tbody id="forecastTableBody"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let fChart = null;
+
+async function runForecast() {
+  try {
+    const res = await apiFetch('/api/forecasting/generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        forecast_date: document.getElementById('fDate').value,
+        meal_slot: document.getElementById('fSlot').value,
+        weather_condition: document.getElementById('fWeather').value,
+        model_name: document.getElementById('fModel').value || null
+      })
+    });
+    renderForecastRows(res.forecasts || [], res.limitations_note, res.model_version, res.model_name);
+    showAlert('Forecast generated successfully.', 'success');
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+async function loadLatestForecasts() {
+  try {
+    const res = await apiFetch('/api/forecasting/latest?forecast_date=' + encodeURIComponent(document.getElementById('fDate').value));
+    if (res.forecasts && res.forecasts.length) {
+      renderForecastRows(res.forecasts, res.forecasts[0].explanation?.limitations || '', res.forecasts[0].model_version, res.forecasts[0].model_name);
+    } else {
+      runForecast();
+    }
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+function renderForecastRows(rows, note, version, modelName) {
+  document.getElementById('forecastMetaBanner').innerHTML =
+    `<strong>Model:</strong> ${escapeHtml(modelName || 'N/A')} (${escapeHtml(version || '')}) &mdash; ${escapeHtml(note || 'Stock-out days treated as lower-bound censored observations.')}`;
+
+  const tbody = document.getElementById('forecastTableBody');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">No forecasts generated.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows.map(r => {
+    const evList = r.active_events || r.explanation?.active_events || [];
+    const evText = r.is_closure_day ? '<span class="badge bg-danger">Closure Day (0)</span>' : (evList.length ? evList.join(', ') : 'Normal Day');
+    return `
+      <tr>
+        <td>${r.forecast_date}</td>
+        <td class="text-capitalize">${r.meal_slot}</td>
+        <td><strong>${escapeHtml(r.item_name)}</strong></td>
+        <td>${escapeHtml(r.model_name)}</td>
+        <td class="fw-bold text-info">${Number(r.predicted_demand).toFixed(1)}</td>
+        <td>[${Number(r.lower_bound).toFixed(1)}, ${Number(r.upper_bound).toFixed(1)}]</td>
+        <td>${r.censored_adjusted ? '<span class="badge bg-warning text-dark">Stock-Out Adjusted</span>' : '<span class="badge bg-light text-dark">Uncensored</span>'}</td>
+        <td><strong class="text-dark">${r.recommended_balanced}</strong></td>
+        <td class="small">${evText}</td>
+      </tr>
+    `;
+  }).join('');
+
+  if (fChart) fChart.destroy();
+  const ctx = document.getElementById('forecastChart');
+  fChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: rows.map(r => r.item_name),
+      datasets: [
+        { label: 'Predicted Demand', data: rows.map(r => r.predicted_demand), backgroundColor: '#06b6d4' },
+        { label: 'Upper Bound (90% CI)', data: rows.map(r => r.upper_bound), backgroundColor: 'rgba(15,23,42,0.2)' },
+        { label: 'Balanced Prep Rec.', data: rows.map(r => r.recommended_balanced), type: 'line', borderColor: '#0f172a', tension: 0.2 }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+}
+
+document.addEventListener('DOMContentLoaded', loadLatestForecasts);
+</script>
+{% endblock %}

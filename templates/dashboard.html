@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+{% block page_heading %}Executive Dashboard{% endblock %}
+{% block page_subtitle %}Real-time demand forecasting, waste tracking &amp; stock-out risk overview{% endblock %}
+
+{% block content %}
+<div class="modern-card p-3 mb-3">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">Start Date</label>
+      <input type="date" id="dashStartDate" class="form-control form-control-sm">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">End Date</label>
+      <input type="date" id="dashEndDate" class="form-control form-control-sm">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">Menu Item</label>
+      <select id="dashItemId" class="form-select form-select-sm">
+        <option value="">All Menu Items</option>
+        {% for item in menu_items %}
+        <option value="{{ item.item_id }}">{{ item.item_name }} ({{ item.item_id }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3 d-flex gap-2">
+      <button class="btn btn-cyan btn-sm flex-grow-1" onclick="loadDashboard()">
+        <i class="bi bi-funnel me-1"></i> Apply Filters
+      </button>
+      <button class="btn btn-outline-secondary btn-sm" onclick="resetDashFilters()">Reset</button>
+    </div>
+  </div>
+  <div id="dashProvenanceBanner" class="mt-2 small text-muted"></div>
+</div>
+
+<!-- 9 KPI Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-4 col-xl-3">
+    <div class="kpi-card">
+      <div class="kpi-label">Total Menu Items</div>
+      <div class="kpi-value" id="kpiMenuItems">--</div>
+      <div class="kpi-sub">Active &amp; tracked items</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-3">
+    <div class="kpi-card">
+      <div class="kpi-label">Today's Predicted Demand</div>
+      <div class="kpi-value text-info" id="kpiPredDemand">--</div>
+      <div class="kpi-sub" id="kpiModelLabel">Model loading...</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-3">
+    <div class="kpi-card">
+      <div class="kpi-label">Today's Prepared Qty</div>
+      <div class="kpi-value" id="kpiPreparedQty">--</div>
+      <div class="kpi-sub">Units planned / prepared</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-3">
+    <div class="kpi-card">
+      <div class="kpi-label">Total Leftover Food</div>
+      <div class="kpi-value text-warning" id="kpiLeftover">--</div>
+      <div class="kpi-sub">Units in selected range</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-3">
+    <div class="kpi-card">
+      <div class="kpi-label">Food Waste %</div>
+      <div class="kpi-value" id="kpiWastePct">--</div>
+      <div class="kpi-sub">Leftover / Total Prepared</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-3">
+    <div class="kpi-card">
+      <div class="kpi-label">Est. Food Waste Cost</div>
+      <div class="kpi-value text-danger" id="kpiWasteCost">--</div>
+      <div class="kpi-sub">Leftover × Unit Prep Cost</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-3">
+    <div class="kpi-card">
+      <div class="kpi-label">Est. Lost-Sales Cost</div>
+      <div class="kpi-value text-danger" id="kpiLostSalesCost">--</div>
+      <div class="kpi-sub">Stock-out unfulfilled estimate</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl-3">
+    <div class="kpi-card">
+      <div class="kpi-label">Stock-Out Risk &amp; Accuracy</div>
+      <div class="kpi-value" id="kpiStockoutRisk">--</div>
+      <div class="kpi-sub">Accuracy: <strong id="kpiAccuracy">--</strong></div>
+    </div>
+  </div>
+</div>
+
+<!-- 6 Charts Grid -->
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2"><i class="bi bi-graph-up text-info me-1"></i> Daily Food Demand (Prepared vs Sold)</h6>
+      <div class="chart-box"><canvas id="chartDailyDemand"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2"><i class="bi bi-trash3 text-warning me-1"></i> Food Waste Trends (Leftover Units &amp; %)</h6>
+      <div class="chart-box"><canvas id="chartWasteTrend"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2"><i class="bi bi-star text-info me-1"></i> Most Popular Food Items</h6>
+      <div class="chart-box"><canvas id="chartPopularItems"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2"><i class="bi bi-bullseye text-success me-1"></i> Predicted vs Actual Sales</h6>
+      <div class="chart-box"><canvas id="chartPredVsActual"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2"><i class="bi bi-calendar-week text-primary me-1"></i> Weekly &amp; Monthly Demand</h6>
+      <div class="chart-box"><canvas id="chartWeeklyMonthly"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="modern-card p-3">
+      <h6 class="fw-bold mb-2"><i class="bi bi-cash-coin text-danger me-1"></i> Waste Cost Analysis by Item</h6>
+      <div class="chart-box"><canvas id="chartWasteCost"></canvas></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const dashCharts = {};
+
+function renderChart(key, canvasId, config) {
+  if (dashCharts[key]) dashCharts[key].destroy();
+  const ctx = document.getElementById(canvasId);
+  if (ctx) dashCharts[key] = new Chart(ctx, config);
+}
+
+function resetDashFilters() {
+  document.getElementById('dashStartDate').value = '';
+  document.getElementById('dashEndDate').value = '';
+  document.getElementById('dashItemId').value = '';
+  loadDashboard();
+}
+
+async function loadDashboard() {
+  const qs = new URLSearchParams({
+    start_date: document.getElementById('dashStartDate').value,
+    end_date: document.getElementById('dashEndDate').value,
+    item_id: document.getElementById('dashItemId').value,
+  });
+  try {
+    const data = await apiFetch('/api/dashboard?' + qs.toString());
+    const k = data.kpis;
+    document.getElementById('kpiMenuItems').textContent = k.total_menu_items;
+    document.getElementById('kpiPredDemand').textContent = k.todays_predicted_demand;
+    document.getElementById('kpiModelLabel').textContent = k.model_label;
+    document.getElementById('kpiPreparedQty').textContent = k.todays_prepared_qty;
+    document.getElementById('kpiLeftover').textContent = k.total_leftover_food;
+    document.getElementById('kpiWastePct').textContent = k.food_waste_pct + '%';
+    document.getElementById('kpiWasteCost').textContent = '₹' + k.estimated_waste_cost.toFixed(2);
+    document.getElementById('kpiLostSalesCost').textContent = '₹' + k.estimated_lost_sales_cost.toFixed(2);
+    document.getElementById('kpiStockoutRisk').textContent = k.stockout_risk_pct + '%';
+    document.getElementById('kpiAccuracy').textContent = k.forecast_accuracy;
+
+    const src = data.data_sources || {};
+    const parts = Object.entries(src).map(([s, c]) => `${sourceBadge(s)} <strong>${c}</strong> rows`);
+    document.getElementById('dashProvenanceBanner').innerHTML = parts.length
+      ? 'Data Sources: ' + parts.join(' &nbsp;|&nbsp; ')
+      : '<span class="text-warning">No sales records yet. Go to <strong>Dataset Management</strong> to load sample data or upload CSV.</span>';
+
+    const c = data.charts;
+    renderChart('daily', 'chartDailyDemand', {
+      type: 'line',
+      data: {
+        labels: c.daily_demand.labels,
+        datasets: [
+          { label: 'Sold Units', data: c.daily_demand.sold, borderColor: '#06b6d4', backgroundColor: 'rgba(6,182,212,0.12)', fill: true, tension: 0.3 },
+          { label: 'Prepared Units', data: c.daily_demand.prepared, borderColor: '#0f172a', borderDash: [4, 4], tension: 0.3 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    renderChart('wasteTrend', 'chartWasteTrend', {
+      type: 'bar',
+      data: {
+        labels: c.waste_trend.labels,
+        datasets: [
+          { label: 'Leftover Units', data: c.waste_trend.leftover, backgroundColor: '#f59e0b' },
+          { label: 'Waste %', data: c.waste_trend.waste_pct, type: 'line', borderColor: '#ef4444', yAxisID: 'y1', tension: 0.3 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { y: { beginAtZero: true }, y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } } }
+      }
+    });
+
+    renderChart('popular', 'chartPopularItems', {
+      type: 'bar',
+      data: {
+        labels: c.popular_items.labels,
+        datasets: [{ label: 'Total Units Sold', data: c.popular_items.sold, backgroundColor: '#0891b2' }]
+      },
+      options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false }
+    });
+
+    renderChart('pva', 'chartPredVsActual', {
+      type: 'line',
+      data: {
+        labels: c.pred_vs_actual.labels,
+        datasets: [
+          { label: 'Actual Sales', data: c.pred_vs_actual.actual, borderColor: '#0f172a', tension: 0.25 },
+          { label: 'Predicted Demand', data: c.pred_vs_actual.predicted, borderColor: '#06b6d4', borderDash: [5, 3], tension: 0.25 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    renderChart('wm', 'chartWeeklyMonthly', {
+      type: 'bar',
+      data: {
+        labels: c.weekly_monthly.weekly_labels.concat(c.weekly_monthly.monthly_labels),
+        datasets: [{
+          label: 'Units Sold (Weekly & Monthly)',
+          data: c.weekly_monthly.weekly_values.concat(c.weekly_monthly.monthly_values),
+          backgroundColor: c.weekly_monthly.weekly_labels.map(() => '#06b6d4').concat(c.weekly_monthly.monthly_labels.map(() => '#0f172a'))
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+
+    renderChart('wc', 'chartWasteCost', {
+      type: 'doughnut',
+      data: {
+        labels: c.waste_cost.labels,
+        datasets: [{ data: c.waste_cost.cost, backgroundColor: ['#0f172a','#0891b2','#06b6d4','#f59e0b','#ef4444','#6366f1','#10b981','#64748b'] }]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', loadDashboard);
+</script>
+{% endblock %}

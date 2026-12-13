@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block page_heading %}System Settings &amp; Security{% endblock %}
+{% block page_subtitle %}Configure canteen preferences, default cost assumptions, SQLite backup &amp; audit logs{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="modern-card p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="bi bi-sliders text-info me-1"></i> Application &amp; Cost Parameters</h6>
+      <form onsubmit="saveSettings(event)">
+        <div class="mb-2">
+          <label class="form-label small fw-semibold">Canteen Name</label>
+          <input type="text" id="setCanteenName" class="form-control form-control-sm" value="{{ settings.get('canteen_name', 'College Central Canteen') }}">
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Default Policy</label>
+            <select id="setPolicy" class="form-select form-select-sm">
+              <option value="conservative" {% if settings.get('default_policy')=='conservative' %}selected{% endif %}>Conservative</option>
+              <option value="balanced" {% if settings.get('default_policy')=='balanced' %}selected{% endif %}>Balanced</option>
+              <option value="availability" {% if settings.get('default_policy')=='availability' %}selected{% endif %}>Availability</option>
+            </select>
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Outlier Z-Threshold</label>
+            <input type="number" step="0.1" id="setZThresh" class="form-control form-control-sm" value="{{ settings.get('outlier_z_threshold', '3.0') }}">
+          </div>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Default Shortage Penalty (₹)</label>
+            <input type="number" step="1" id="setPenalty" class="form-control form-control-sm" value="{{ cost_assumptions.shortage_penalty_per_unit }}">
+          </div>
+          <div class="col-6">
+            <label class="form-label small fw-semibold">Simulation Horizon (Days)</label>
+            <input type="number" id="setHorizon" class="form-control form-control-sm" value="{{ cost_assumptions.horizon_days }}">
+          </div>
+        </div>
+        <button type="submit" class="btn btn-cyan btn-sm">Save Settings</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="modern-card p-3 h-100">
+      <h6 class="fw-bold mb-2"><i class="bi bi-hdd-stack text-info me-1"></i> Database Backup &amp; Security</h6>
+      <p class="small text-muted">
+        All sessions are protected with HTTP-only cookies, CSRF verification, parameterized SQLite queries, and Werkzeug PBKDF2/scrypt password hashing.
+      </p>
+      {% if current_user and current_user.role == 'admin' %}
+      <a href="/api/settings/backup" class="btn btn-navy btn-sm">
+        <i class="bi bi-download me-1"></i> Download Consistent SQLite Backup (.db)
+      </a>
+      {% else %}
+      <div class="alert alert-light border small mb-0">Database backup download requires Administrator role.</div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="modern-card p-3">
+  <h6 class="fw-bold mb-2">Security &amp; Operations Audit Log</h6>
+  <div class="table-responsive" style="max-height:360px;">
+    <table class="table table-sm table-hover align-middle">
+      <thead>
+        <tr><th>Timestamp</th><th>User</th><th>Action</th><th>Entity</th><th>Details</th></tr>
+      </thead>
+      <tbody>
+        {% for a in audit_logs %}
+        <tr>
+          <td class="small text-muted">{{ a.created_at }}</td>
+          <td class="fw-semibold">{{ a.username }}</td>
+          <td><span class="badge bg-light text-dark border">{{ a.action }}</span></td>
+          <td class="small">{{ a.entity_type }}:{{ a.entity_id }}</td>
+          <td class="small text-muted">{{ a.details }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function saveSettings(e) {
+  e.preventDefault();
+  try {
+    const res = await apiFetch('/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        canteen_name: document.getElementById('setCanteenName').value,
+        default_policy: document.getElementById('setPolicy').value,
+        outlier_z_threshold: document.getElementById('setZThresh').value,
+        shortage_penalty_per_unit: parseFloat(document.getElementById('setPenalty').value),
+        horizon_days: parseInt(document.getElementById('setHorizon').value, 10)
+      })
+    });
+    showAlert(res.message, 'success');
+  } catch (err) {
+    showAlert(err.message, 'danger');
+  }
+}
+</script>
+{% endblock %}
